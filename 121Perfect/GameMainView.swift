@@ -1,0 +1,279 @@
+//
+//  GameMainView.swift
+//  121Perfect
+//
+
+import SwiftUI
+
+struct GameMainView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let player: Player
+
+    @State private var gameManager: Dart121GameManager
+    @State private var inputScore: String = ""
+    @State private var flashLost = false
+    @State private var flashWon = false
+
+    init(player: Player) {
+        self.player = player
+        _gameManager = State(initialValue: Dart121GameManager(player: player))
+    }
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.07, green: 0.09, blue: 0.14),
+                    Color(red: 0.11, green: 0.14, blue: 0.21)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+
+            VStack {
+                topBar
+
+                Spacer()
+
+                scoreCard
+
+                Spacer()
+
+                inputPanel
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+            .padding(.bottom, 24)
+        }
+        .navigationTitle(player.name)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 12) {
+            Label("RUNDA \(gameManager.currentRound) / 3", systemImage: "target")
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Label("Wygrane legi \(player.legsWon)", systemImage: "bolt.fill")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .font(.subheadline.bold())
+        .foregroundColor(.white.opacity(0.78))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var scoreCard: some View {
+        VStack(spacing: 8) {
+            Text("\(gameManager.currentScore)")
+                .font(.system(size: 92, weight: .black, design: .rounded))
+                .foregroundStyle(scoreGradient)
+                .scaleEffect(flashLost || flashWon ? 1.12 : 1.0)
+                .shadow(
+                    color: scoreShadowColor,
+                    radius: flashLost || flashWon ? 22 : 18,
+                    y: 8
+                )
+                .animation(.spring(response: 0.28, dampingFraction: 0.55), value: flashLost)
+                .animation(.spring(response: 0.28, dampingFraction: 0.55), value: flashWon)
+                .animation(.spring(response: 0.28, dampingFraction: 0.55), value: gameManager.currentScore)
+                .onChange(of: gameManager.lostTrigger) { _, _ in
+                    flashLost = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        flashLost = false
+                    }
+                }
+                .onChange(of: gameManager.wonTrigger) { _, _ in
+                    flashWon = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        flashWon = false
+                    }
+                }
+
+            Text(bestCheckout(for: gameManager.currentScore))
+                .font(.subheadline.bold())
+                .foregroundColor(.white.opacity(0.75))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 42)
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 28))
+    }
+
+    private var inputPanel: some View {
+        VStack(spacing: 14) {
+            Text(inputScore.isEmpty ? "Wpisz wynik" : inputScore)
+                .font(.system(size: 32, weight: .bold, design: .rounded))
+                .foregroundColor(inputScore.isEmpty ? .secondary : .primary)
+                .frame(maxWidth: .infinity)
+                .padding()
+                .background(.regularMaterial)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18)
+                        .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                }
+
+            customKeyboard
+
+            HStack(spacing: 12) {
+                Button {
+                    gameManager.undoLastMove()
+                } label: {
+                    Label("Cofnij", systemImage: "arrow.uturn.backward")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 15)
+                        .foregroundColor(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                }
+                .tint(.secondary)
+                .disabled(!gameManager.canUndo)
+
+                Button {
+                    if let points = Int(inputScore) {
+                        gameManager.registerRoundScore(points: points)
+                    }
+                    inputScore = ""
+                } label: {
+                    Label("Zatwierdź", systemImage: "checkmark.circle.fill")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 15)
+                        .foregroundColor(.white)
+                        .background(inputScore.isEmpty ? Color.gray.opacity(0.45) : Color.blue)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                }
+                .disabled(inputScore.isEmpty || Int(inputScore) == 0)
+            }
+        }
+        .padding(16)
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+    }
+
+    private var customKeyboard: some View {
+        let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0"]
+
+        return LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible()), count: 3),
+            spacing: 10
+        ) {
+            ForEach(keys, id: \.self) { key in
+                Button {
+                    handleKeyboardTap(key)
+                } label: {
+                    Text(key)
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(keyBackground(for: key))
+                        .foregroundColor(keyForeground(for: key))
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func handleKeyboardTap(_ key: String) {
+        switch key {
+        case "⌫":
+            if !inputScore.isEmpty {
+                inputScore.removeLast()
+            }
+        default:
+            guard inputScore.count < 3 else { return }
+            if inputScore == "0" {
+                inputScore = key
+            } else {
+                inputScore += key
+            }
+        }
+    }
+
+    private func keyBackground(for key: String) -> Color {
+        switch key {
+        case "⌫": return .orange.opacity(0.22)
+        case "C": return .red.opacity(0.22)
+        default:  return .white.opacity(0.12)
+        }
+    }
+
+    private func keyForeground(for key: String) -> Color {
+        switch key {
+        case "⌫": return .orange
+        default:  return .white
+        }
+    }
+
+    private var scoreGradient: LinearGradient {
+        if flashLost {
+            return LinearGradient(colors: [.red, .orange], startPoint: .top, endPoint: .bottom)
+        }
+        if flashWon {
+            return LinearGradient(colors: [.green, .mint], startPoint: .top, endPoint: .bottom)
+        }
+        return LinearGradient(colors: [.cyan, .blue], startPoint: .top, endPoint: .bottom)
+    }
+
+    private var scoreShadowColor: Color {
+        if flashLost { return .red.opacity(0.55) }
+        if flashWon  { return .green.opacity(0.55) }
+        return .blue.opacity(0.35)
+    }
+}
+
+func bestCheckout(for score: Int) -> String {
+    let checkouts: [Int: String] = [
+        130: "T20 T20 D5",  129: "T19 T16 D12", 128: "T18 T14 D16",
+        127: "T20 T17 D8",  126: "T19 T19 D6",  125: "25 T20 D20",
+        124: "T20 T16 D8",  123: "T19 T16 D9",  122: "T18 T18 D7",
+        121: "T20 T11 D14", 120: "T20 20 D20",  119: "T19 T12 D13",
+        118: "T20 18 D20",  117: "T20 17 D20",  116: "T20 16 D20",
+        115: "T20 15 D20",  114: "T20 14 D20",  113: "T20 13 D20",
+        112: "T20 12 D20",  111: "T20 11 D20",  110: "T20 10 D20",
+        109: "T19 12 D20",  108: "T20 8 D20",   107: "T19 10 D20",
+        106: "T20 6 D20",   105: "T19 8 D20",   104: "T18 10 D20",
+        103: "T19 6 D20",   102: "T20 10 D16",  101: "T17 10 D20",
+        100: "T20 D20",     99: "T19 10 D16",   98: "T20 D19",
+        97: "T19 D20",      96: "T20 D18",      95: "T19 D19",
+        94: "T18 D20",      93: "T19 D18",      92: "T20 D16",
+        91: "T17 D20",      90: "T18 D18",      89: "T19 D16",
+        88: "T16 D20",      87: "T17 D18",      86: "T18 D16",
+        85: "T15 D20",      84: "T20 D12",      83: "T17 D16",
+        82: "T14 D20",      81: "T19 D12",      80: "T20 D10",
+        79: "T19 D11",      78: "T18 D12",      77: "T19 D10",
+        76: "T20 D8",       75: "T17 D12",      74: "T14 D16",
+        73: "T19 D8",       72: "T16 D12",      71: "T13 D16",
+        70: "T18 D8",       69: "T19 D6",       68: "T20 D4",
+        67: "T17 D8",       66: "T10 D18",      65: "T15 D10",
+        64: "T16 D8",       63: "T13 D12",      62: "T10 D16",
+        61: "T15 D8",       60: "20 D20",       59: "19 D20",
+        58: "18 D20",       57: "17 D20",       56: "16 D20",
+        55: "15 D20",       54: "14 D20",       53: "13 D20",
+        52: "12 D20",       51: "11 D20",       50: "Bull",
+        49: "9 D20",        48: "16 D16",       47: "15 D16",
+        46: "6 D20",        45: "13 D16",       44: "4 D20",
+        43: "3 D20",        42: "10 D16",       41: "9 D16",
+        40: "D20",          39: "7 D16",        38: "D19",
+        37: "5 D16",        36: "D18",          35: "3 D16",
+        34: "D17",          33: "1 D16",        32: "D16",
+        31: "15 D8",        30: "D15",          29: "13 D8",
+        28: "D14",          27: "11 D8",        26: "D13",
+        25: "9 D8",         24: "D12",          23: "7 D8",
+        22: "D11",          21: "5 D8",         20: "D10",
+        19: "3 D8",         18: "D9",           17: "1 D8",
+        16: "D8",           15: "7 D4",         14: "D7",
+        13: "5 D4",         12: "D6",           11: "3 D4",
+        10: "D5",           9: "1 D4",          8: "D4",
+        7: "3 D2",          6: "D3",            5: "1 D2",
+        4: "D2",            3: "1 D1",          2: "D1"
+    ]
+
+    return checkouts[score] ?? "Brak checkoutu"
+}
