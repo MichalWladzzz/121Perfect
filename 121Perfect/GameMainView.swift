@@ -1,19 +1,11 @@
-//
-//  GameMainView.swift
-//  121Perfect
-//
-
 import SwiftUI
 
 struct GameMainView: View {
-    @Environment(\.dismiss) private var dismiss
-
     let player: Player
 
     @State private var gameManager: Dart121GameManager
-    @State private var inputScore: String = ""
-    @State private var flashLost = false
-    @State private var flashWon = false
+    @State private var inputScore = ""
+    @State private var flashState: FlashState?
 
     init(player: Player) {
         self.player = player
@@ -22,45 +14,45 @@ struct GameMainView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.07, green: 0.09, blue: 0.14),
-                    Color(red: 0.11, green: 0.14, blue: 0.21)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            backgroundGradient
 
-            VStack {
+            VStack{
                 topBar
 
-                Spacer()
 
                 scoreCard
 
-                Spacer()
 
                 inputPanel
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 14)
-            .padding(.bottom, 24)
+            .padding()
         }
         .navigationTitle(player.name)
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: gameManager.lostTrigger) { _, _ in
+            triggerFlash(.lost)
+        }
+        .onChange(of: gameManager.wonTrigger) { _, _ in
+            triggerFlash(.won)
+        }
     }
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            Label("RUNDA \(gameManager.currentRound) / 3", systemImage: "target")
-                .frame(maxWidth: .infinity, alignment: .leading)
+            infoLabel(
+                title: "RUNDA \(gameManager.currentRound) / 3",
+                icon: "target",
+                alignment: .leading
+            )
 
-            Label("Wygrane legi \(player.legsWon)", systemImage: "bolt.fill")
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            infoLabel(
+                title: "Legi \(player.legsWon)",
+                icon: "bolt.fill",
+                alignment: .trailing
+            )
         }
         .font(.subheadline.bold())
-        .foregroundColor(.white.opacity(0.78))
+        .foregroundStyle(.white.opacity(0.78))
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .background(.ultraThinMaterial)
@@ -68,35 +60,18 @@ struct GameMainView: View {
     }
 
     private var scoreCard: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             Text("\(gameManager.currentScore)")
                 .font(.system(size: 92, weight: .black, design: .rounded))
                 .foregroundStyle(scoreGradient)
-                .scaleEffect(flashLost || flashWon ? 1.12 : 1.0)
-                .shadow(
-                    color: scoreShadowColor,
-                    radius: flashLost || flashWon ? 22 : 18,
-                    y: 8
-                )
-                .animation(.spring(response: 0.28, dampingFraction: 0.55), value: flashLost)
-                .animation(.spring(response: 0.28, dampingFraction: 0.55), value: flashWon)
+                .scaleEffect(flashState == nil ? 1.0 : 1.12)
+                .shadow(color: scoreShadowColor, radius: flashState == nil ? 18 : 22, y: 8)
+                .animation(.spring(response: 0.28, dampingFraction: 0.55), value: flashState)
                 .animation(.spring(response: 0.28, dampingFraction: 0.55), value: gameManager.currentScore)
-                .onChange(of: gameManager.lostTrigger) { _, _ in
-                    flashLost = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                        flashLost = false
-                    }
-                }
-                .onChange(of: gameManager.wonTrigger) { _, _ in
-                    flashWon = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                        flashWon = false
-                    }
-                }
 
             Text(bestCheckout(for: gameManager.currentScore))
                 .font(.subheadline.bold())
-                .foregroundColor(.white.opacity(0.75))
+                .foregroundStyle(.white.opacity(0.75))
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 42)
@@ -106,88 +81,102 @@ struct GameMainView: View {
 
     private var inputPanel: some View {
         VStack(spacing: 14) {
-            Text(inputScore.isEmpty ? "Wpisz wynik" : inputScore)
-                .font(.system(size: 32, weight: .bold, design: .rounded))
-                .foregroundColor(inputScore.isEmpty ? .secondary : .primary)
-                .frame(maxWidth: .infinity)
-                .padding()
-                .background(.regularMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 18))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18)
-                        .stroke(Color.white.opacity(0.18), lineWidth: 1)
-                }
-
+            scoreInputDisplay
             customKeyboard
-
-            HStack(spacing: 12) {
-                Button {
-                    gameManager.undoLastMove()
-                } label: {
-                    Label("Cofnij", systemImage: "arrow.uturn.backward")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 15)
-                        .foregroundColor(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                }
-                .tint(.secondary)
-                .disabled(!gameManager.canUndo)
-
-                Button {
-                    if let points = Int(inputScore) {
-                        gameManager.registerRoundScore(points: points)
-                    }
-                    inputScore = ""
-                } label: {
-                    Label("Zatwierdź", systemImage: "checkmark.circle.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 15)
-                        .foregroundColor(.white)
-                        .background(inputScore.isEmpty ? Color.gray.opacity(0.45) : Color.blue)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                }
-                .disabled(inputScore.isEmpty || Int(inputScore) == 0)
-            }
+            actionButtons
         }
         .padding(16)
         .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 24))
     }
 
-    private var customKeyboard: some View {
-        let keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0"]
+    private var scoreInputDisplay: some View {
+        Text(inputScore.isEmpty ? "Wpisz wynik" : inputScore)
+            .font(.system(size: 32, weight: .bold, design: .rounded))
+            .foregroundStyle(inputScore.isEmpty ? .secondary : .primary)
+            .frame(maxWidth: .infinity)
+            .padding()
+            .background(.regularMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(.white.opacity(0.18), lineWidth: 1)
+            }
+    }
 
-        return LazyVGrid(
+    private var customKeyboard: some View {
+        LazyVGrid(
             columns: Array(repeating: GridItem(.flexible()), count: 3),
             spacing: 10
         ) {
-            ForEach(keys, id: \.self) { key in
-                Button {
-                    handleKeyboardTap(key)
-                } label: {
-                    Text(key)
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(keyBackground(for: key))
-                        .foregroundColor(keyForeground(for: key))
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                }
-                .buttonStyle(.plain)
+            ForEach(keyboardKeys, id: \.self) { key in
+                keyboardButton(key)
             }
         }
+    }
+
+    private var actionButtons: some View {
+        HStack(spacing: 12) {
+            Button {
+                gameManager.undoLastMove()
+            } label: {
+                actionLabel("Cofnij", icon: "arrow.uturn.backward")
+            }
+            .background(gameManager.canUndo ? Color.secondary.opacity(0.45) : Color.gray.opacity(0.25))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .disabled(!gameManager.canUndo)
+
+            Button {
+                submitScore()
+            } label: {
+                actionLabel("Zatwierdź", icon: "checkmark.circle.fill")
+            }
+            .background(canSubmitScore ? profileColor : Color.gray.opacity(0.45))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .disabled(!canSubmitScore)
+        }
+    }
+
+    private func infoLabel(title: String, icon: String, alignment: Alignment) -> some View {
+        Label(title, systemImage: icon)
+            .frame(maxWidth: .infinity, alignment: alignment)
+    }
+
+    private func keyboardButton(_ key: String) -> some View {
+        Button {
+            handleKeyboardTap(key)
+        } label: {
+            Text(key)
+                .font(.system(size: 22, weight: .bold, design: .rounded))
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(keyBackground(for: key))
+                .foregroundStyle(keyForeground(for: key))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func actionLabel(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.headline)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 15)
     }
 
     private func handleKeyboardTap(_ key: String) {
         switch key {
         case "⌫":
-            if !inputScore.isEmpty {
-                inputScore.removeLast()
-            }
+            guard !inputScore.isEmpty else { return }
+            inputScore.removeLast()
+
+        case "C":
+            inputScore = ""
+
         default:
             guard inputScore.count < 3 else { return }
+
             if inputScore == "0" {
                 inputScore = key
             } else {
@@ -196,36 +185,95 @@ struct GameMainView: View {
         }
     }
 
+    private func submitScore() {
+        guard let points = Int(inputScore) else { return }
+
+        gameManager.registerRoundScore(points: points)
+        inputScore = ""
+    }
+
+    private func triggerFlash(_ state: FlashState) {
+        flashState = state
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            flashState = nil
+        }
+    }
+
+    private var keyboardKeys: [String] {
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "⌫"]
+    }
+
+    private var canSubmitScore: Bool {
+        guard !inputScore.isEmpty, let points = Int(inputScore) else { return false }
+        return points >= 0 && points <= 180
+    }
+    
+
+    private var profileColor: Color {
+        switch player.themeColorName {
+        case "green": return .green
+        case "red": return .red
+        case "purple": return .purple
+        case "orange": return .orange
+        case "pink": return .pink
+        default: return .blue
+        }
+    }
+
+    private var backgroundGradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                Color(red: 0.07, green: 0.09, blue: 0.14),
+                profileColor.opacity(0.38)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    private var scoreGradient: LinearGradient {
+        switch flashState {
+        case .lost:
+            return LinearGradient(colors: [.red, .orange], startPoint: .top, endPoint: .bottom)
+        case .won:
+            return LinearGradient(colors: [.green, .mint], startPoint: .top, endPoint: .bottom)
+        case nil:
+            return LinearGradient(colors: [.white, profileColor], startPoint: .top, endPoint: .bottom)
+        }
+    }
+
+    private var scoreShadowColor: Color {
+        switch flashState {
+        case .lost:
+            return .red.opacity(0.55)
+        case .won:
+            return .green.opacity(0.55)
+        case nil:
+            return profileColor.opacity(0.45)
+        }
+    }
+
     private func keyBackground(for key: String) -> Color {
         switch key {
         case "⌫": return .orange.opacity(0.22)
         case "C": return .red.opacity(0.22)
-        default:  return .white.opacity(0.12)
+        default: return profileColor.opacity(0.18)
         }
     }
 
     private func keyForeground(for key: String) -> Color {
         switch key {
         case "⌫": return .orange
-        default:  return .white
+        case "C": return .red
+        default: return .white
         }
     }
+}
 
-    private var scoreGradient: LinearGradient {
-        if flashLost {
-            return LinearGradient(colors: [.red, .orange], startPoint: .top, endPoint: .bottom)
-        }
-        if flashWon {
-            return LinearGradient(colors: [.green, .mint], startPoint: .top, endPoint: .bottom)
-        }
-        return LinearGradient(colors: [.cyan, .blue], startPoint: .top, endPoint: .bottom)
-    }
-
-    private var scoreShadowColor: Color {
-        if flashLost { return .red.opacity(0.55) }
-        if flashWon  { return .green.opacity(0.55) }
-        return .blue.opacity(0.35)
-    }
+private enum FlashState {
+    case won
+    case lost
 }
 
 func bestCheckout(for score: Int) -> String {

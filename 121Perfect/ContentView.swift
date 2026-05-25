@@ -4,9 +4,10 @@ import SwiftData
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Player.name) private var players: [Player]
+    
     @State private var isShowingAddSheet = false
     @State private var playerToEdit: Player? = nil
-
+    
     var body: some View {
         NavigationStack {
             Group {
@@ -18,21 +19,29 @@ struct ContentView: View {
             }
             .navigationTitle("Gracze")
             .navigationDestination(for: Player.self) { player in
-                GameMainView(player: player)
+                PlayerProfileView(player: player)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         isShowingAddSheet = true
                     } label: {
-                        Image(systemName: "plus.circle.fill")
+                        Image(systemName: "plus")
                             .font(.title3)
                     }
                 }
             }
             .sheet(isPresented: $isShowingAddSheet) {
-                AddPlayerView { name in
-                    let newPlayer = Player(name: name)
+                AddPlayerView { profile in
+                    let newPlayer = Player(
+                        name: profile.name,
+                        emoji: profile.emoji,
+                        themeColorName: profile.themeColorName,
+                        favoriteDouble: profile.favoriteDouble,
+                        note: profile.note,
+                        currentLevel: profile.startLevel
+                    )
+                    
                     modelContext.insert(newPlayer)
                     try? modelContext.save()
                 }
@@ -44,6 +53,7 @@ struct ContentView: View {
             }
         }
     }
+
 
     private var playerList: some View {
         List {
@@ -71,28 +81,16 @@ struct ContentView: View {
         }
         .listStyle(.insetGrouped)
     }
-
+    
     private var emptyState: some View {
         VStack(spacing: 16) {
-            Image(systemName: "person.3.slash")
+            Image(systemName: "person.crop.circle.badge.plus")
                 .font(.system(size: 56))
                 .foregroundStyle(.tertiary)
-            Text("Brak graczy")
+
+            Text("Dodaj pierwszego gracza")
                 .font(.title2.bold())
-            Text("Dodaj pierwszego gracza, aby zacząć rozgrywkę.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 40)
-            Button {
-                isShowingAddSheet = true
-            } label: {
-                Label("Dodaj gracza", systemImage: "plus")
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 10)
-            }
-            .buttonStyle(.borderedProminent)
-            .padding(.top, 4)
+
         }
     }
 
@@ -105,38 +103,34 @@ struct ContentView: View {
 struct PlayerRow: View {
     let player: Player
 
+    private var profileColor: Color {
+        switch player.themeColorName {
+        case "green": return .green
+        case "red": return .red
+        case "purple": return .purple
+        case "orange": return .orange
+        case "pink": return .pink
+        default: return .blue
+        }
+    }
+
     var body: some View {
         HStack(spacing: 14) {
             avatar
-            VStack(alignment: .leading, spacing: 2) {
-                Text(player.name)
-                    .font(.headline)
-            }
+
+            Text(player.name)
+                .font(.headline)
+
             Spacer()
-            legsBadge
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
 
     private var avatar: some View {
-        Text(player.name.prefix(1).uppercased())
-            .font(.headline)
+        Text(player.emoji)
+            .font(.title3)
             .frame(width: 42, height: 42)
-            .background(avatarColor.opacity(0.18))
-            .foregroundStyle(avatarColor)
+            .background(profileColor.opacity(0.18))
             .clipShape(Circle())
-    }
-
-    private var legsBadge: some View {
-        Text("\(player.legsWon)")
-            .font(.title3.bold())
-            .foregroundStyle(player.legsWon > 0 ? .blue : .secondary)
-            .frame(minWidth: 36)
-    }
-
-    private var avatarColor: Color {
-        let colors: [Color] = [.blue, .purple, .teal, .orange, .pink, .green]
-        let index = abs(player.name.hashValue) % colors.count
-        return colors[index]
     }
 }

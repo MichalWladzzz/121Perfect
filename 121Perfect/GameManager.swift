@@ -1,101 +1,131 @@
-// GameManager.swift
-
 import Foundation
 import Observation
 
 @Observable
-class Dart121GameManager {
+final class Dart121GameManager {
     private struct GameSnapshot {
-        let score: Int
-        let round: Int
+        let currentScore: Int
+        let currentRound: Int
         let level: Int
         let legsWon: Int
+        let highestSingleRoundCheckout: Int
     }
 
     let player: Player
 
-    var currentScore: Int
-    var currentRound: Int = 1
-    var level: Int
+    private(set) var currentScore: Int
+    private(set) var currentRound = 1
+    private(set) var level: Int
 
-    var wonTrigger: UUID = UUID()
-    var lostTrigger: UUID = UUID()
+    var wonTrigger = UUID()
+    var lostTrigger = UUID()
 
-    var canUndo: Bool = false
-
-    private var history: [GameSnapshot] = [] {
-        didSet { canUndo = !history.isEmpty }
+    var canUndo: Bool {
+        !history.isEmpty
     }
+
+    private var history: [GameSnapshot] = []
 
     init(player: Player) {
         self.player = player
-        self.level = player.currentLevel  // wyliczony z osobnego pola
+        self.level = player.currentLevel
         self.currentScore = player.currentLevel
     }
 
     func registerRoundScore(points: Int) {
-        guard points > 0 else { return }
+        guard isValidScore(points) else { return }
 
-        history.append(GameSnapshot(
-            score: currentScore,
-            round: currentRound,
-            level: level,
-            legsWon: player.legsWon
-        ))
+        saveSnapshot()
 
-        let newScore = currentScore - points
+        let remainingScore = currentScore - points
 
-        if newScore < 0 || newScore == 1 {
-            handleFailure()
+        if isBust(remainingScore) {
+            finishAttemptAsFailure()
             return
         }
 
-        currentScore = newScore
+        currentScore = remainingScore
 
-        if currentScore == 0 {
-            handleSuccess()
+        if remainingScore == 0 {
+            finishAttemptAsSuccess(closedWith: points)
             return
         }
 
-        nextRoundOrFailure()
+        advanceRoundOrFail()
     }
 
     func undoLastMove() {
         guard let snapshot = history.popLast() else { return }
+        restore(snapshot)
+    } 
 
-        currentScore = snapshot.score
-        currentRound = snapshot.round
-        level = snapshot.level
-        player.legsWon = snapshot.legsWon  // przywróć dokładną liczbę wygranych
-
+    private func isValidScore(_ points: Int) -> Bool {
+        points >= 0 && points <= 180
     }
 
-    private func nextRoundOrFailure() {
+    private func isBust(_ score: Int) -> Bool {
+        score < 0 || score == 1
+    }
+
+    private func saveSnapshot() {
+        history.append(
+            GameSnapshot(
+                currentScore: currentScore,
+                currentRound: currentRound,
+                level: level,
+                legsWon: player.legsWon,
+                highestSingleRoundCheckout: player.highestSingleRoundCheckout
+            )
+        )
+    }
+
+    private func restore(_ snapshot: GameSnapshot) {
+        currentScore = snapshot.currentScore
+        currentRound = snapshot.currentRound
+        level = snapshot.level
+
+        player.legsWon = snapshot.legsWon
+        player.highestSingleRoundCheckout = snapshot.highestSingleRoundCheckout
+        player.currentLevel = snapshot.level
+    }
+
+    private func advanceRoundOrFail() {
         if currentRound < 3 {
             currentRound += 1
         } else {
-            handleFailure()
+            finishAttemptAsFailure()
         }
     }
 
-    private func handleSuccess() {
-        wonTrigger = UUID()  // zawsze nowa wartość = zawsze odpala onChange
+    private func finishAttemptAsSuccess(closedWith points: Int) {
+        wonTrigger = UUID()
+
+        updateHighestSingleRoundCheckout(with: points)
+
         player.legsWon += 1
         level += 1
         player.currentLevel = level
-        startNewAttempt()
+
+        startNextAttempt()
     }
 
-    private func handleFailure() {
+    private func finishAttemptAsFailure() {
         lostTrigger = UUID()
+
         if level > 121 {
             level -= 1
-            player.currentLevel = level
         }
-        startNewAttempt()
+
+        player.currentLevel = level
+        startNextAttempt()
     }
 
-    private func startNewAttempt() {
+    private func updateHighestSingleRoundCheckout(with points: Int) {
+        guard points > player.highestSingleRoundCheckout else { return }
+        player.highestSingleRoundCheckout = points
+    }
+
+    private func startNextAttempt() {
         currentRound = 1
         currentScore = level
     }
