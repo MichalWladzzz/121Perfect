@@ -9,7 +9,7 @@ struct ContentView: View {
     @State private var playerToEdit: Player? = nil
     
     var body: some View {
-        NavigationStack {
+        NavigationStack {   
             Group {
                 if players.isEmpty {
                     emptyState

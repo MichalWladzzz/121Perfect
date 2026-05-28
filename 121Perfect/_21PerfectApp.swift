@@ -14,7 +14,6 @@ struct _21PerfectApp: App {
         WindowGroup {
             ContentView()
         }
-        // To jest kluczowe – bez tego SwiftData zgłosi błąd w ContentView!
         .modelContainer(for: Player.self)
     }
 }

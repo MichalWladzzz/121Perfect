@@ -16,6 +16,7 @@ final class Dart121GameManager {
     private(set) var currentScore: Int
     private(set) var currentRound = 1
     private(set) var level: Int
+    private(set) var lastScore: Int?
 
     var wonTrigger = UUID()
     var lostTrigger = UUID()
@@ -34,7 +35,7 @@ final class Dart121GameManager {
 
     func registerRoundScore(points: Int) {
         guard isValidScore(points) else { return }
-
+        lastScore = points
         saveSnapshot()
 
         let remainingScore = currentScore - points
